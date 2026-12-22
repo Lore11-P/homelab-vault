@@ -1,0 +1,378 @@
+#!/usr/bin/env bash
+# Reset di Homelab Vault: rigenera auth.json con un nuovo token di setup.
+# Uso: sudo homelab-vault-reset
+#
+# Legge (se esiste) il file di configurazione del servizio, ferma il servizio,
+# sostituisce auth.json in modo atomico e sicuro, riavvia il servizio e stampa
+# il link di setup. vault.json non viene modificato.
+set -euo pipefail
+umask 077
+PATH="/usr/sbin:/usr/bin:/sbin:/bin"
+export PATH
+
+# Configurazione di default e override via variabili d'ambiente.
+VAULT_ENV_FILE="${VAULT_ENV_FILE:-/etc/homelab-vault.env}"
+VAULT_SERVICE_NAME="${VAULT_SERVICE_NAME:-homelab-vault}"
+VAULT_SERVICE_USER="${VAULT_SERVICE_USER:-homelab-vault}"
+VAULT_SERVICE_GROUP="${VAULT_SERVICE_GROUP:-$VAULT_SERVICE_USER}"
+VAULT_DATA_DIR="${VAULT_DATA_DIR:-/srv/homelab-vault}"
+VAULT_BIND="${VAULT_BIND:-127.0.0.1}"
+VAULT_PORT="${VAULT_PORT:-8081}"
+
+trim() {
+  local s="$1"
+  s="${s#"${s%%[![:space:]]*}"}"
+  s="${s%"${s##*[![:space:]]}"}"
+  printf '%s' "$s"
+}
+
+normalize_port() {
+  local value="$1"
+  local num
+  while [[ "$value" == 0* && ${#value} -gt 1 ]]; do
+    value="${value#0}"
+  done
+  if [[ ! "$value" =~ ^[0-9]{1,5}$ ]]; then
+    return 1
+  fi
+  num=$((10#$value))
+  if (( num < 1 || num > 65535 )); then
+    return 1
+  fi
+  printf '%s' "$num"
+}
+
+# Legge un file KEY=VALUE senza eseguire nulla (niente source/eval).
+# Gestisce solo chiavi note; le altre vengono ignorate.
+parse_env_file() {
+  local file="$1"
+  local line key value normalized no=0
+
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    no=$((no + 1))
+    line="${line%$'\r'}"
+    line="$(trim "$line")"
+    if [[ -z "$line" || "$line" == \#* ]]; then
+      continue
+    fi
+    if [[ "$line" =~ ^export[[:space:]]+(.*)$ ]]; then
+      line="$(trim "${BASH_REMATCH[1]}")"
+    fi
+    if [[ "$line" != *=* ]]; then
+      continue
+    fi
+    key="${line%%=*}"
+    value="${line#*=}"
+    key="$(trim "$key")"
+    value="$(trim "$value")"
+    if [[ ${#value} -ge 2 ]]; then
+      if [[ "$value" == \"*\" || "$value" == \'*\' ]]; then
+        value="${value:1:${#value}-2}"
+      fi
+    fi
+    case "$key" in
+      VAULT_DATA_DIR)
+        if [[ -z "$value" ]]; then
+          echo "Errore: VAULT_DATA_DIR vuoto in $file (riga $no)." >&2
+          return 1
+        fi
+        VAULT_DATA_DIR="$value"
+        ;;
+      VAULT_BIND)
+        if [[ -z "$value" ]]; then
+          echo "Errore: VAULT_BIND vuoto in $file (riga $no)." >&2
+          return 1
+        fi
+        VAULT_BIND="$value"
+        ;;
+      VAULT_PORT)
+        if ! normalized="$(normalize_port "$value")"; then
+          echo "Errore: VAULT_PORT non valido in $file (riga $no): '$value' (atteso 1-65535)." >&2
+          return 1
+        fi
+        VAULT_PORT="$normalized"
+        ;;
+      VAULT_SERVICE_NAME)
+        [[ -n "$value" ]] && VAULT_SERVICE_NAME="$value"
+        ;;
+      VAULT_SERVICE_USER)
+        [[ -n "$value" ]] && VAULT_SERVICE_USER="$value"
+        ;;
+      VAULT_SERVICE_GROUP)
+        if [[ -z "$value" ]]; then
+          VAULT_SERVICE_GROUP="$VAULT_SERVICE_USER"
+        else
+          VAULT_SERVICE_GROUP="$value"
+        fi
+        ;;
+      *)
+        ;;
+    esac
+  done < "$file"
+}
+
+load_env_file() {
+  local file="$VAULT_ENV_FILE"
+  local meta owner mode
+  if [[ ! -e "$file" && ! -L "$file" ]]; then
+    return 0
+  fi
+  if [[ -L "$file" ]]; then
+    echo "Errore: $file non deve essere un symlink." >&2
+    return 1
+  fi
+  if [[ ! -f "$file" || ! -r "$file" ]]; then
+    echo "Errore: $file non è un file leggibile." >&2
+    return 1
+  fi
+  meta="$(stat -c '%u %a' -- "$file")"
+  owner="${meta%% *}"
+  mode="${meta##* }"
+  if [[ "$owner" != "0" ]]; then
+    echo "Errore: $file deve appartenere a root (owner attuale: $owner)." >&2
+    return 1
+  fi
+  if (( (8#$mode & 8#022) != 0 )); then
+    echo "Errore: $file non deve essere scrivibile da gruppo o altri (modo $mode)." >&2
+    return 1
+  fi
+  parse_env_file "$file"
+}
+
+validate_config() {
+  local normalized
+  if [[ -z "${VAULT_DATA_DIR:-}" || "${VAULT_DATA_DIR}" != /* ]]; then
+    echo "Errore: VAULT_DATA_DIR deve essere un percorso assoluto." >&2
+    return 1
+  fi
+  while [[ "$VAULT_DATA_DIR" != "/" && "$VAULT_DATA_DIR" == */ ]]; do
+    VAULT_DATA_DIR="${VAULT_DATA_DIR%/}"
+  done
+  if [[ -z "${VAULT_BIND:-}" ]]; then
+    echo "Errore: VAULT_BIND non può essere vuoto." >&2
+    return 1
+  fi
+  if ! normalized="$(normalize_port "${VAULT_PORT:-}")"; then
+    echo "Errore: VAULT_PORT non valido: '${VAULT_PORT:-}' (atteso 1-65535)." >&2
+    return 1
+  fi
+  VAULT_PORT="$normalized"
+  if [[ ! "$VAULT_SERVICE_NAME" =~ ^[A-Za-z0-9_.@][A-Za-z0-9_.@-]*$ ]]; then
+    echo "Errore: VAULT_SERVICE_NAME non valido: '$VAULT_SERVICE_NAME'." >&2
+    return 1
+  fi
+  if [[ ! "$VAULT_SERVICE_USER" =~ ^[A-Za-z0-9_.][A-Za-z0-9_.-]*$ ]]; then
+    echo "Errore: VAULT_SERVICE_USER non valido: '$VAULT_SERVICE_USER'." >&2
+    return 1
+  fi
+  if [[ ! "$VAULT_SERVICE_GROUP" =~ ^[A-Za-z0-9_.][A-Za-z0-9_.-]*$ ]]; then
+    echo "Errore: VAULT_SERVICE_GROUP non valido: '$VAULT_SERVICE_GROUP'." >&2
+    return 1
+  fi
+}
+
+resolve_service_ids() {
+  local gid_line
+  SERVICE_UID="$(id -u -- "$VAULT_SERVICE_USER" 2>/dev/null)" || {
+    echo "Errore: utente di servizio '$VAULT_SERVICE_USER' inesistente." >&2
+    return 1
+  }
+  gid_line="$(getent group -- "$VAULT_SERVICE_GROUP" 2>/dev/null | cut -d: -f3)" || true
+  if [[ -z "$gid_line" ]]; then
+    echo "Errore: gruppo di servizio '$VAULT_SERVICE_GROUP' inesistente." >&2
+    return 1
+  fi
+  SERVICE_GID="$gid_line"
+}
+
+resolve_url_host() {
+  local bind="$1"
+  local host="$bind"
+  local ips first=""
+
+  if [[ "$bind" == "0.0.0.0" || "$bind" == "::" ]]; then
+    ips="$(hostname -I 2>/dev/null || true)"
+    read -r first _ <<< "$ips" || true
+    if [[ -n "${first:-}" ]]; then
+      host="$first"
+    else
+      host="<server>"
+    fi
+  fi
+  if [[ "$host" == *:* && "$host" != \[*\] ]]; then
+    host="[$host]"
+  fi
+  printf '%s' "$host"
+}
+
+# Scrive auth.json in modo atomico (file temporaneo esclusivo, niente symlink).
+# Argomenti: percorso auth.json, uid, gid del servizio. Stampa il token su stdout.
+write_auth_file() {
+  local auth_file="$1"
+  local uid="$2"
+  local gid="$3"
+  python3 -I - "$auth_file" "$uid" "$gid" <<'PY'
+import json
+import os
+import secrets
+import sys
+import tempfile
+
+path = os.path.abspath(sys.argv[1])
+uid = int(sys.argv[2])
+gid = int(sys.argv[3])
+directory = os.path.dirname(path) or "."
+token = secrets.token_urlsafe(24)
+auth = {
+    "configured": False,
+    "pending": False,
+    "setup_token": token,
+    "password": None,
+    "totp_secret": None,
+}
+
+fd, tmp = tempfile.mkstemp(prefix=".auth-reset-", suffix=".tmp", dir=directory)
+try:
+    os.fchmod(fd, 0o600)
+    if os.geteuid() == 0:
+        os.fchown(fd, uid, gid)
+    try:
+        f = os.fdopen(fd, "w", encoding="utf-8")
+    except BaseException:
+        os.close(fd)
+        raise
+    fd = -1
+    with f:
+        json.dump(auth, f, ensure_ascii=False, indent=2)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
+    try:
+        dfd = os.open(directory, os.O_RDONLY)
+        try:
+            os.fsync(dfd)
+        finally:
+            os.close(dfd)
+    except OSError:
+        pass
+except BaseException:
+    if fd != -1:
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+    try:
+        os.unlink(tmp)
+    except OSError:
+        pass
+    raise
+
+print(token)
+PY
+}
+
+SERVICE_STOPPED=0
+RESET_OK=0
+
+cleanup() {
+  local rc=$?
+  trap - EXIT
+  if (( ${SERVICE_STOPPED:-0} == 1 && ${RESET_OK:-0} == 0 )); then
+    echo "Errore durante il reset: riavvio $VAULT_SERVICE_NAME." >&2
+    systemctl start "$VAULT_SERVICE_NAME" >/dev/null 2>&1 || \
+      echo "Attenzione: riavvio di $VAULT_SERVICE_NAME fallito." >&2
+  fi
+  exit "$rc"
+}
+
+main() {
+  if [[ ${EUID:-$(id -u)} -ne 0 ]]; then
+    echo "Errore: esegui questo script come root (sudo homelab-vault-reset)." >&2
+    exit 1
+  fi
+
+  if ! load_env_file; then
+    exit 1
+  fi
+  if ! validate_config; then
+    exit 1
+  fi
+  if ! resolve_service_ids; then
+    exit 1
+  fi
+  if ! command -v systemctl >/dev/null 2>&1; then
+    echo "Errore: systemctl non trovato." >&2
+    exit 1
+  fi
+
+  local data_dir="$VAULT_DATA_DIR"
+  local auth_file="$data_dir/auth.json"
+  local token host url
+  local dir_meta dir_uid dir_gid dir_mode
+  SERVICE_STOPPED=0
+  RESET_OK=0
+
+  trap cleanup EXIT
+
+  # Valida (e se necessario corregge) la directory dati prima di fermare il servizio.
+  if [[ -L "$data_dir" ]]; then
+    echo "Errore: $data_dir non deve essere un symlink." >&2
+    exit 1
+  fi
+  if [[ -e "$data_dir" && ! -d "$data_dir" ]]; then
+    echo "Errore: $data_dir esiste ma non è una directory." >&2
+    exit 1
+  fi
+  if [[ -d "$data_dir" ]]; then
+    dir_meta="$(stat -c '%u %g %a' -- "$data_dir")"
+    read -r dir_uid dir_gid dir_mode <<< "$dir_meta"
+    if [[ "$dir_uid" != "$SERVICE_UID" || "$dir_gid" != "$SERVICE_GID" ]]; then
+      chown "$SERVICE_UID:$SERVICE_GID" -- "$data_dir"
+    fi
+    if (( (8#$dir_mode & 8#077) != 0 )); then
+      chmod 700 -- "$data_dir"
+      echo "Avviso: permessi di $data_dir corretti a 700." >&2
+    fi
+  fi
+
+  systemctl stop "$VAULT_SERVICE_NAME"
+  SERVICE_STOPPED=1
+
+  if [[ ! -e "$data_dir" ]]; then
+    install -d -m 700 -o "$SERVICE_UID" -g "$SERVICE_GID" -- "$data_dir"
+  fi
+
+  token="$(write_auth_file "$auth_file" "$SERVICE_UID" "$SERVICE_GID")"
+  if [[ -z "$token" ]]; then
+    echo "Errore: generazione del token di setup fallita." >&2
+    exit 1
+  fi
+
+  systemctl start "$VAULT_SERVICE_NAME"
+  RESET_OK=1
+
+  host="$(resolve_url_host "$VAULT_BIND")"
+  url="http://${host}:${VAULT_PORT}/setup?token=${token}"
+
+  echo "Reset di Homelab Vault completato."
+  echo
+  echo "Link di setup (contiene un token monouso):"
+  echo "$url"
+  echo
+  echo "Istruzioni:"
+  echo "  1. Apri il link qui sopra nel browser."
+  echo "  2. Imposta la password maestra (tra 12 e 200 caratteri)."
+  echo "  3. Aggiungi il secret mostrato all'app autenticatore."
+  echo "  4. Conferma con il codice a 6 cifre, poi accedi."
+  echo
+  if [[ "$host" == "<server>" ]]; then
+    echo "Nota: sostituisci <server> con l'indirizzo del server."
+  fi
+  echo "Nota: il link contiene un token di setup monouso, non condividerlo."
+  echo "Se il server è dietro un reverse proxy HTTPS, usa l'URL HTTPS equivalente (stesso percorso e token)."
+  echo "Il file vault.json non viene modificato."
+}
+
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+  main "$@"
+fi

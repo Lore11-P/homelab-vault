@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0a0e13">
+<title>Setup · {{VAULT_TITLE}}</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="top shell">
+  <div class="brand">
+    <span class="mark" aria-hidden="true">{{VAULT_MARK}}</span>
+    <div>
+      <h1>{{VAULT_TITLE}}</h1>
+      <p class="sub">Configurazione iniziale</p>
+    </div>
+  </div>
+  <span class="tag">Accesso riservato</span>
+</header>
+<main class="auth shell">
+  <section class="panel" aria-labelledby="setup-title">
+    <h2 id="setup-title">Configura il vault</h2>
+    <p class="error" id="error" role="alert" hidden></p>
+    <p class="ok" id="done" role="status" hidden></p>
+
+    <form id="step1" class="form-grid" novalidate>
+      <p>Scegli una password maestra tra 12 e 200 caratteri. Non viene salvata in chiaro.</p>
+      <div>
+        <label for="pw">Password maestra</label>
+        <input id="pw" type="password" autocomplete="new-password" minlength="12" maxlength="200" required>
+      </div>
+      <div>
+        <label for="pw2">Ripeti password</label>
+        <input id="pw2" type="password" autocomplete="new-password" minlength="12" maxlength="200" required>
+      </div>
+      <button class="btn" type="submit">Continua</button>
+    </form>
+
+    <div id="step2" class="form-grid" hidden>
+      <p>1. Aggiungi questa chiave all’app autenticatore (Google Authenticator, Aegis, Password di iOS): scegli <strong>Inserisci chiave</strong>.</p>
+      <code class="secret" id="secret"></code>
+      <button class="btn-ghost" type="button" id="copy-secret">Copia chiave</button>
+      <p>2. Inserisci il codice a 6 cifre che appare nell’app.</p>
+      <form id="confirm-form" class="form-grid" novalidate>
+        <div>
+          <label for="code">Codice 2FA</label>
+          <input id="code" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" enterkeyhint="done" required>
+        </div>
+        <button class="btn" type="submit">Conferma e attiva</button>
+      </form>
+    </div>
+  </section>
+</main>
+<script src="/setup.js"></script>
+</body>
+</html>

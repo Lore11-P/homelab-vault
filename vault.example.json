@@ -1,0 +1,38 @@
+[
+  {
+    "category": "Sistema",
+    "name": "Router di esempio",
+    "url": "http://192.0.2.10:8080",
+    "username": "utente_demo",
+    "password": "cambiami",
+    "secretLabel": "Password",
+    "note": "Credenziale fittizia: sostituisci indirizzo, utente e password con i tuoi dati reali."
+  },
+  {
+    "category": "Media",
+    "name": "Server multimediale demo",
+    "url": "https://media.example.invalid",
+    "username": "demo_media",
+    "password": "password-di-esempio",
+    "secretLabel": "Password",
+    "note": "Voce di esempio per un servizio streaming: non contiene dati veri."
+  },
+  {
+    "category": "Download",
+    "name": "Client di download demo",
+    "url": "https://downloads.example.invalid",
+    "username": "utente_demo",
+    "password": "password-di-esempio",
+    "secretLabel": "Password",
+    "note": "Esempio di accesso a un client di download, da personalizzare."
+  },
+  {
+    "category": "Chiavi API",
+    "name": "Servizio API demo",
+    "url": "https://api.example.invalid",
+    "username": "utente_demo",
+    "password": "chiave-api-di-esempio",
+    "secretLabel": "API key",
+    "note": "Chiave API fittizia: genera e inserisci qui la tua chiave reale."
+  }
+]

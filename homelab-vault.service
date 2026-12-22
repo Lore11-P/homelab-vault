@@ -1,0 +1,44 @@
+[Unit]
+Description=Homelab Vault
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=homelab-vault
+Group=homelab-vault
+WorkingDirectory=/srv/homelab-vault
+Environment=PYTHONUNBUFFERED=1
+# File opzionale: tutte le variabili VAULT_* si configurano qui (vedi homelab-vault.env.example).
+# Deve essere di proprietà di root e non scrivibile da gruppo/altri (es. 0600).
+EnvironmentFile=-/etc/homelab-vault.env
+ExecStart=/usr/bin/python3 /srv/homelab-vault/vault_server.py
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+ProtectProc=invisible
+RestrictAddressFamilies=AF_INET AF_INET6
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+ReadWritePaths=/srv/homelab-vault
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

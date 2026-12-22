@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0a0e13">
+<title>{{VAULT_TITLE}}</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="top shell">
+  <div class="brand">
+    <span class="mark" aria-hidden="true">{{VAULT_MARK}}</span>
+    <div>
+      <h1>{{VAULT_TITLE}}</h1>
+      <p class="sub">Password vault del homelab</p>
+    </div>
+  </div>
+  <div class="btn-row">
+    <span class="tag">Accesso riservato</span>
+    <button class="btn-ghost" type="button" id="logout">Esci</button>
+  </div>
+</header>
+<main class="shell">
+  <p class="error" id="error" role="alert" hidden></p>
+  <div class="groups" id="groups"></div>
+  <footer class="foot">
+    <p>Se perdi l’autenticatore: dal server, <code>sudo homelab-vault-reset</code> genera un nuovo link di setup.</p>
+  </footer>
+</main>
+<script src="/vault.js"></script>
+</body>
+</html>

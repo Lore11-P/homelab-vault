@@ -1,0 +1,39 @@
+# Dati sensibili e stato locale di Homelab Vault
+auth.json
+vault.json
+auth.json.*
+vault.json.*
+auth.json-*
+vault.json-*
+
+# File temporanei e backup
+*.tmp
+*.bak
+*.bak-*
+auth.json.tmp
+vault.json.tmp
+
+# Ambiente e cache Python
+*.pyc
+__pycache__/
+.env
+.env.*
+.envrc
+!.env.example
+homelab-vault.env
+homelab-vault.env.*
+!homelab-vault.env.example
+.venv/
+venv/
+.pytest_cache/
+*.pem
+*.key
+
+# Rumore di editor e sistemi operativi
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+.idea/
+.vscode/

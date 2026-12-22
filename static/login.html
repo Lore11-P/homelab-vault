@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0a0e13">
+<title>Accedi · {{VAULT_TITLE}}</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="top shell">
+  <div class="brand">
+    <span class="mark" aria-hidden="true">{{VAULT_MARK}}</span>
+    <div>
+      <h1>{{VAULT_TITLE}}</h1>
+      <p class="sub">Password vault del homelab</p>
+    </div>
+  </div>
+  <span class="tag">Accesso riservato</span>
+</header>
+<main class="auth shell">
+  <section class="panel" aria-labelledby="login-title">
+    <h2 id="login-title">Accedi</h2>
+    <p>Serve la password maestra e il codice a 6 cifre dell’app autenticatore.</p>
+    <p class="error" id="error" role="alert" hidden></p>
+    <form id="login-form" class="form-grid" novalidate>
+      <div>
+        <label for="password">Password maestra</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" required minlength="12">
+      </div>
+      <div>
+        <label for="code">Codice 2FA (6 cifre)</label>
+        <input id="code" name="code" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" enterkeyhint="done" required>
+      </div>
+      <button class="btn" type="submit">Entra</button>
+    </form>
+  </section>
+</main>
+<script src="/login.js"></script>
+</body>
+</html>
